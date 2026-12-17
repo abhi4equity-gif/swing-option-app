@@ -8,8 +8,8 @@ from datetime import datetime, date
 import os
 
 st.set_page_config(page_title="F&O Swing Pro", page_icon="📈", layout="centered", initial_sidebar_state="collapsed")
-st.title("📈 F&O Swing Pro Terminal")
-st.caption("RSI + ADX Scanner • Charts • ₹4L Risk Engine • Expiry Guard")
+st.title("📈 F&O Swing Pro (Call + Put)")
+st.caption("80 Liquid F&O • Auto Strike Suggester • ₹4L Risk Engine")
 
 with st.expander("⚙️ Capital & Risk Rules (₹4,00,000 Base)", expanded=False):
     c_cap, c_risk = st.columns(2)
@@ -29,14 +29,33 @@ FNO_UNIVERSE = {
     "JSWSTEEL.NS": 675, "INDUSINDBK.NS": 500, "BAJAJFINSV.NS": 500, "GRASIM.NS": 250,
     "CIPLA.NS": 325, "DRREDDY.NS": 625, "DIVISLAB.NS": 100, "EICHERMOT.NS": 175,
     "HEROMOTOCO.NS": 150, "BPCL.NS": 1800, "ONGC.NS": 1925, "COALINDIA.NS": 2100,
-    "TRENT.NS": 100, "BEL.NS": 2850, "HAL.NS": 150, "DLF.NS": 825, "ZOMATO.NS": 2000
+    "TRENT.NS": 100, "BEL.NS": 2850, "HAL.NS": 150, "DLF.NS": 825, "ZOMATO.NS": 2000,
+    "PFC.NS": 1300, "RECLTD.NS": 1000, "BHEL.NS": 2625, "IRCTC.NS": 875,
+    "BANKBARODA.NS": 2925, "PNB.NS": 8000, "CANBK.NS": 6750, "FEDERALBNK.NS": 5000,
+    "IDFCFIRSTB.NS": 7500, "CHOLAFIN.NS": 625, "SHRIRAMFIN.NS": 150, "MUTHOOTFIN.NS": 275,
+    "TVSMOTOR.NS": 350, "BAJAJ-AUTO.NS": 75, "ASHOKLEY.NS": 2500, "BHARATFORG.NS": 500,
+    "LUPIN.NS": 425, "AUROPHARMA.NS": 550, "APOLLOHOSP.NS": 125, "MAXHEALTH.NS": 525,
+    "HINDUNILVR.NS": 300, "ITC.NS": 1600, "NESTLEIND.NS": 250, "TATACONSUM.NS": 450,
+    "VBL.NS": 875, "GODREJCP.NS": 500, "DABUR.NS": 1250, "MARICO.NS": 1200,
+    "HAVELLS.NS": 500, "POLYCAB.NS": 125, "DIXON.NS": 50, "ABB.NS": 125,
+    "CUMMINSIND.NS": 300, "INDIGO.NS": 150, "JIOFIN.NS": 2350, "MAZDOCK.NS": 175
 }
+
+def get_strike_step(price):
+    if price < 150: return 2.5
+    elif price < 300: return 5
+    elif price < 750: return 10
+    elif price < 1500: return 20
+    elif price < 3000: return 50
+    elif price < 6000: return 50
+    else: return 100
 
 def add_indicators(df):
     df['EMA20'] = df['Close'].ewm(span=20, adjust=False).mean()
     df['EMA50'] = df['Close'].ewm(span=50, adjust=False).mean()
     df['Vol_Avg20'] = df['Volume'].rolling(20).mean()
     df['High20'] = df['High'].rolling(20).max().shift(1)
+    df['Low20'] = df['Low'].rolling(20).min().shift(1)
     delta = df['Close'].diff()
     gain = delta.clip(lower=0)
     loss = -delta.clip(upper=0)
@@ -62,11 +81,12 @@ def fetch_stock_data(ticker, period="1y"):
         df = add_indicators(df)
     return df
 
-tab1, tab2, tab3, tab4 = st.tabs(["🔍 Scanner", "📊 Chart", "🧮 Lot Calc", "📓 Journal"])
+tab1, tab2, tab3, tab4 = st.tabs(["🔍 Scanner", "📊 Chart", "🎯 Strike & Lot", "📓 Journal"])
 with tab1:
-    st.subheader("Daily F&O Breakout & Momentum Scanner")
-    mode = st.radio("Display:", ["🔥 Strong Setups Only", "📋 All 45 F&O Stocks"], horizontal=True)
-    if st.button("🚀 Scan 45 F&O Stocks Now"):
+    st.subheader("Bullish (CE) & Bearish (PE) Scanner")
+    direction = st.radio("Trade Side:", ["🟢 Bullish (Call)", "🔴 Bearish (Put)", "⚡ Both"], horizontal=True)
+    mode = st.radio("Filter:", ["🔥 Strong Setups Only", "📋 All 80 Stocks"], horizontal=True)
+    if st.button("🚀 Scan 80 F&O Stocks Now"):
         results = []
         bar = st.progress(0)
         tickers = list(FNO_UNIVERSE.keys())
@@ -77,41 +97,48 @@ with tab1:
                     last = df.iloc[-1]
                     close_p = float(last['Close'])
                     high20 = float(last['High20'])
+                    low20 = float(last['Low20'])
                     ema20 = float(last['EMA20'])
                     ema50 = float(last['EMA50'])
                     rsi_v = float(last['RSI'])
                     adx_v = float(last['ADX'])
                     vol_x = float(last['Volume'] / last['Vol_Avg20'])
                     bull_adx = adx_v > 25 and float(last['+DI']) > float(last['-DI'])
-                    ideal_rsi = 55 <= rsi_v <= 74
-                    is_brk = close_p > high20 and vol_x >= 1.5
-                    is_pb = (close_p > ema20 > ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bull_adx
-                    sig = "Neutral"
-                    if is_brk and bull_adx and ideal_rsi:
-                        sig = "🔥 A+ Setup"
-                    elif rsi_v > 75 and (is_brk or close_p > ema20):
-                        sig = "⚠️ Overbought"
-                    elif is_brk and ideal_rsi:
-                        sig = "🚀 20D Breakout"
-                    elif is_pb and (50 <= rsi_v <= 68):
-                        sig = "✅ 20 EMA Bounce"
-                    elif close_p > ema20 > ema50 and bull_adx and ideal_rsi:
-                        sig = "📈 Uptrend"
-                    if mode == "📋 All 45 F&O Stocks" or sig != "Neutral":
+                    bear_adx = adx_v > 25 and float(last['-DI']) > float(last['+DI'])
+                    is_brk_up = close_p > high20 and vol_x >= 1.5
+                    is_brk_dn = close_p < low20 and vol_x >= 1.5
+                    is_pb_up = (close_p > ema20 > ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bull_adx
+                    is_pb_dn = (close_p < ema20 < ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bear_adx
+                    sig, side = "Neutral", "None"
+                    if is_brk_up and bull_adx and (55 <= rsi_v <= 74):
+                        sig, side = "🔥 A+ Call Breakout", "Bull"
+                    elif is_brk_up and (55 <= rsi_v <= 74):
+                        sig, side = "🚀 20D High Breakout", "Bull"
+                    elif is_pb_up and (50 <= rsi_v <= 68):
+                        sig, side = "✅ 20 EMA Support Bounce", "Bull"
+                    elif is_brk_dn and bear_adx and (26 <= rsi_v <= 45):
+                        sig, side = "🩸 A+ Put Breakdown", "Bear"
+                    elif is_brk_dn and (26 <= rsi_v <= 45):
+                        sig, side = "📉 20D Low Breakdown", "Bear"
+                    elif is_pb_dn and (32 <= rsi_v <= 50):
+                        sig, side = "🔻 20 EMA Rejection", "Bear"
+                    show_row = (mode == "📋 All 80 Stocks") or (sig != "Neutral" and (direction == "⚡ Both" or (direction == "🟢 Bullish (Call)" and side == "Bull") or (direction == "🔴 Bearish (Put)" and side == "Bear")))
+                    if show_row:
                         results.append({"Stock": t.replace(".NS", ""), "Close": round(close_p, 1), "Setup": sig, "RSI": round(rsi_v, 1), "ADX": round(adx_v, 1), "Vol": f"{round(vol_x, 1)}x", "SL Zone": round(ema20, 1)})
             except Exception:
                 pass
             bar.progress((i + 1) / len(tickers))
         if results:
-            st.success(f"✅ {len(results)} Stocks Filtered!")
+            st.success(f"✅ {len(results)} Stocks Found!")
             st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
         else:
-            st.warning("आज कोई A+ ब्रेकआउट नहीं मिला। 'All 45 F&O Stocks' चुनें।")
+            st.warning("इस फ़िल्टर में अभी कोई स्ट्रॉन्ग सेटअप नहीं मिला। 'Both' या 'All 80 Stocks' चुनें।")
 
 with tab2:
     st.subheader("Technical Chart (Candles + EMA + RSI)")
-    stock_names = [k.replace(".NS", "") for k in FNO_UNIVERSE.keys()]
-    selected_stock = st.selectbox("Select F&O Stock:", stock_names, index=0)
+    stock_names = sorted([k.replace(".NS", "") for k in FNO_UNIVERSE.keys()])
+    default_idx = stock_names.index("SIEMENS") if "SIEMENS" in stock_names else 0
+    selected_stock = st.selectbox("Select F&O Stock (80 Stocks):", stock_names, index=default_idx)
     df_chart = fetch_stock_data(f"{selected_stock}.NS", period="6mo")
     if not df_chart.empty:
         last_c = df_chart.iloc[-1]
@@ -124,14 +151,30 @@ with tab2:
         fig.add_trace(go.Scatter(x=df_chart.index, y=df_chart['EMA20'], line=dict(color='#00b4d8', width=1.5), name="20 EMA"), row=1, col=1)
         fig.add_trace(go.Scatter(x=df_chart.index, y=df_chart['EMA50'], line=dict(color='#ffb703', width=1.5), name="50 EMA"), row=1, col=1)
         fig.add_trace(go.Scatter(x=df_chart.index, y=df_chart['RSI'], line=dict(color='#9b5de5', width=2), name="RSI"), row=2, col=1)
-        fig.add_hline(y=75, line_dash="dash", line_color="red", row=2, col=1)
-        fig.add_hline(y=55, line_dash="dash", line_color="green", row=2, col=1)
+        fig.add_hline(y=70, line_dash="dash", line_color="red", row=2, col=1)
+        fig.add_hline(y=30, line_dash="dash", line_color="green", row=2, col=1)
         fig.update_layout(height=460, xaxis_rangeslider_visible=False, margin=dict(l=5, r=5, t=20, b=10))
         st.plotly_chart(fig, use_container_width=True)
 
 with tab3:
-    st.subheader("Position Sizing & Pre-Trade Checklist")
-    calc_stock = st.selectbox("Stock (Auto Lot Size):", stock_names, index=0, key="calc_stk")
+    st.subheader("🎯 Auto Strike Suggester & Lot Calc")
+    calc_stock = st.selectbox("Select Stock:", stock_names, index=default_idx, key="calc_stk")
+    opt_type = st.radio("Option Direction:", ["🟢 Call (CE - तेज़ी)", "🔴 Put (PE - मंदी)"], horizontal=True)
+    df_s = fetch_stock_data(f"{calc_stock}.NS", period="1mo")
+    live_spot = float(df_s.iloc[-1]['Close']) if not df_s.empty else 1000.0
+    step = get_strike_step(live_spot)
+    atm_strike = round(live_spot / step) * step
+    itm_strike = atm_strike - step if "Call" in opt_type else atm_strike + step
+    otm_strike = atm_strike + step if "Call" in opt_type else atm_strike - step
+    opt_suffix = "CE" if "Call" in opt_type else "PE"
+    today_dt = date.today()
+    exp_advice = "Next Month (अगले महीने की एक्सपायरी - 15 तारीख के बाद का नियम)" if today_dt.day >= 15 else "Current Month (वर्तमान महीने की एक्सपायरी)"
+    st.info(f"📍 **{calc_stock} Live Spot:** ₹{live_spot:,.2f} | **Expiry:** {exp_advice}")
+    sc1, sc2, sc3 = st.columns(3)
+    sc1.metric("🛡️ Safe (1-ITM)", f"{itm_strike:g} {opt_suffix}", "Delta ~0.60")
+    sc2.metric("🎯 Best (ATM)", f"{atm_strike:g} {opt_suffix}", "Delta ~0.50")
+    sc3.metric("⚡ Aggressive (1-OTM)", f"{otm_strike:g} {opt_suffix}", "Delta ~0.40")
+    st.divider()
     c1, c2 = st.columns(2)
     lot_size = c1.number_input("Lot Size", value=FNO_UNIVERSE[f"{calc_stock}.NS"], step=25)
     entry_p = c1.number_input("Entry Premium (₹)", value=85.0, step=1.0)
@@ -144,21 +187,14 @@ with tab3:
         cap_used = rec_lots * entry_p * lot_size
         tot_risk = rec_lots * risk_lot
         tot_prof = rec_lots * (tgt_p - entry_p) * lot_size
-        st.divider()
         col_a, col_b = st.columns(2)
         col_a.metric("Recommended Lots", f"{rec_lots} Lots ({rec_lots*lot_size} Qty)")
         col_b.metric("Capital Required", f"₹{cap_used:,.0f}")
         col_c, col_d = st.columns(2)
         col_c.metric("Max Risk at SL", f"-₹{tot_risk:,.0f}", delta=f"-{round(tot_risk/capital*100,1)}% Cap", delta_color="inverse")
         col_d.metric("Est. Target Profit", f"+₹{tot_prof:,.0f}", delta=f"1:{round(tot_prof/tot_risk, 1)} R:R")
-        st.markdown("#### ✅ Pre-Order Checklist")
-        chk1 = st.checkbox("Spot ने 2:45 PM के बाद लेवल के ऊपर क्लोज़िंग दी है?")
-        chk2 = st.checkbox("Next-Month ATM या 1-ITM स्ट्राइक चुनी है?")
-        chk3 = st.checkbox("Limit Order लगा रहे हैं (Market Order नहीं)?")
-        if chk1 and chk2 and chk3:
-            st.success("🎯 सभी नियम पूरे हैं! आप अनुशासन के साथ ट्रेड ले सकते हैं।")
     else:
-        st.error("Stop-Loss प्रीमियम हमेशा Entry प्रीमियम से कम होना चाहिए।")
+        st.error("Stop-Loss प्रीमियम हमेशा Entry प्रीमियम से कम रखें।")
 
 with tab4:
     st.subheader("Active Positions & Expiry Guard")
@@ -173,7 +209,7 @@ with tab4:
             elif days_left <= 8:
                 st.warning(f"⚠️ **Expiry Approaching:** `{row['Contract']}` में {days_left} दिन बाकी हैं।")
     with st.expander("➕ नया ट्रेड सेव करें (Add Trade)", expanded=True):
-        t_contract = st.text_input("Contract", "SIEMENS JAN 4000 CE")
+        t_contract = st.text_input("Contract (CE या PE)", "SIEMENS JAN 3800 CE")
         jc1, jc2 = st.columns(2)
         t_lots = jc1.number_input("Lots", value=3, step=1)
         t_entry = jc1.number_input("Entry (₹)", value=85.0)
