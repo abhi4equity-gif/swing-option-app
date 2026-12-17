@@ -219,10 +219,13 @@ with tab3:
         st.caption(f"📊 **Spot ATR Levels:** SL ₹{live_spot + 1.2*live_atr:,.1f} | Target 1: ₹{live_spot - 1.5*live_atr:,.1f} | Target 2: ₹{live_spot - 2.5*live_atr:,.1f}")
     st.divider()
     c1, c2 = st.columns(2)
+    est_prem = round(max(10.0, live_spot * 0.023), 1)
+    est_sl = round(est_prem * 0.65, 1)
+    est_tgt = round(est_prem * 1.70, 1)
     lot_size = c1.number_input("Lot Size", value=FNO_UNIVERSE[f"{calc_stock}.NS"], step=25, key=f"lsize_{calc_stock}")
-    entry_p = c1.number_input("Entry Premium (₹)", value=85.0, step=1.0, key="c_entry")
-    sl_p = c2.number_input("Stop-Loss Premium (₹)", value=55.0, step=1.0, key="c_sl")
-    tgt_p = c2.number_input("Target Premium (₹)", value=145.0, step=1.0, key="c_tgt")
+    entry_p = c1.number_input("Entry Premium (₹)", value=est_prem, step=1.0, key=f"ent_{calc_stock}")
+    sl_p = c2.number_input("Stop-Loss Premium (₹)", value=est_sl, step=1.0, key=f"sl_{calc_stock}")
+    tgt_p = c2.number_input("Target Premium (₹)", value=est_tgt, step=1.0, key=f"tgt_{calc_stock}")
     risk_unit = entry_p - sl_p
     if risk_unit > 0:
         risk_lot = risk_unit * lot_size
