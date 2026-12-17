@@ -9,12 +9,12 @@ import os
 
 st.set_page_config(page_title="F&O Swing Pro v2", page_icon="📈", layout="centered", initial_sidebar_state="collapsed")
 st.title("📈 F&O Swing Pro v2.0")
-st.caption("Nifty Regime • Weekly+Daily MTF • ATR Targets • P&L Journal")
+st.caption("Fast Bulk Scanner • Weekly+Daily MTF • ATR Targets • P&L Journal")
 
 with st.expander("⚙️ Capital & Risk Rules (₹4,00,000 Base)", expanded=False):
     c_cap, c_risk = st.columns(2)
-    capital = c_cap.number_input("Total Capital (₹)", value=400000, step=10000)
-    risk_pct = c_risk.slider("Max Risk / Trade (%)", 1.0, 5.0, 2.5, 0.5)
+    capital = c_cap.number_input("Total Capital (₹)", value=400000, step=10000, key="cap_in")
+    risk_pct = c_risk.slider("Max Risk / Trade (%)", 1.0, 5.0, 2.5, 0.5, key="risk_in")
     max_risk_amt = capital * (risk_pct / 100)
     st.info(f"Max Loss Limit/Trade: ₹{max_risk_amt:,.0f}")
 
@@ -50,8 +50,11 @@ def get_strike_step(price):
     else: return 100
 
 def add_indicators(df):
+    df = df.dropna(subset=['Close', 'High', 'Low', 'Volume']).copy()
+    if len(df) < 30: return df
     df['EMA20'] = df['Close'].ewm(span=20, adjust=False).mean()
     df['EMA50'] = df['Close'].ewm(span=50, adjust=False).mean()
+    df['EMA100'] = df['Close'].ewm(span=100, adjust=False).mean()
     df['Vol_Avg20'] = df['Volume'].rolling(20).mean()
     df['High20'] = df['High'].rolling(20).max().shift(1)
     df['Low20'] = df['Low'].rolling(20).min().shift(1)
@@ -73,90 +76,92 @@ def add_indicators(df):
     return df
 
 @st.cache_data(ttl=900)
-def fetch_stock_data(ticker, period="1y", interval="1d"):
-    df = yf.download(ticker, period=period, interval=interval, progress=False)
+def fetch_single_stock(ticker, period="1y"):
+    df = yf.download(ticker, period=period, interval="1d", progress=False)
     if not df.empty:
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.get_level_values(0)
         df = add_indicators(df)
     return df
 
+@st.cache_data(ttl=900)
+def fetch_bulk_data(tickers):
+    return yf.download(tickers, period="1y", interval="1d", group_by="ticker", progress=False, threads=True)
+
 tab1, tab2, tab3, tab4 = st.tabs(["🔍 Scanner", "📊 Chart", "🎯 Strike & Lot", "📓 Journal"])
 with tab1:
     st.subheader("1. Nifty 50 Market Regime Guard")
-    nifty_df = fetch_stock_data("^NSEI", period="6mo", interval="1d")
-    if not nifty_df.empty:
+    nifty_df = fetch_single_stock("^NSEI", period="6mo")
+    if not nifty_df.empty and 'RSI' in nifty_df.columns:
         n_last = nifty_df.iloc[-1]
         n_close, n_ema20, n_rsi = float(n_last['Close']), float(n_last['EMA20']), float(n_last['RSI'])
         if n_close > n_ema20 and n_rsi > 50:
             st.success(f"🟢 **Nifty Bullish ({n_close:,.0f} > 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार तेज़ी में है—Call (CE) सेटअप को प्राथमिकता दें।")
         elif n_close < n_ema20 and n_rsi < 50:
-            st.error(f"🔴 **Nifty Bearish ({n_close:,.0f} < 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कमज़ोर है—Put (PE) या केवल डिफेंसिव सेक्टर चुनें।")
+            st.error(f"🔴 **Nifty Bearish ({n_close:,.0f} < 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कमज़ोर है—Put (PE) या डिफेंसिव सेक्टर चुनें।")
         else:
-            st.warning(f"🟡 **Nifty Sideways ({n_close:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कंसोलिडेट कर रहा है—केवल A+ MTF ब्रेकआउट ही चुनें।")
-    st.subheader("2. Weekly + Daily MTF Scanner")
-    direction = st.radio("Trade Side:", ["🟢 Bullish (Call)", "🔴 Bearish (Put)", "⚡ Both"], horizontal=True)
-    mode = st.radio("Filter:", ["🔥 Strong Setups Only", "📋 All 80 Stocks"], horizontal=True)
-    if st.button("🚀 Scan 80 F&O Stocks (Weekly + Daily)"):
-        results = []
-        bar = st.progress(0)
-        tickers = list(FNO_UNIVERSE.keys())
-        for i, t in enumerate(tickers):
-            try:
-                df = fetch_stock_data(t, period="1y", interval="1d")
-                if len(df) > 50:
-                    last = df.iloc[-1]
-                    ema100 = float(df['Close'].ewm(span=100, adjust=False).mean().iloc[-1])
-                    close_p, high20, low20 = float(last['Close']), float(last['High20']), float(last['Low20'])
-                    ema20, ema50, rsi_v, adx_v = float(last['EMA20']), float(last['EMA50']), float(last['RSI']), float(last['ADX'])
-                    w_bull = close_p > ema100
-                    w_bear = close_p < ema100
-                    vol_x = float(last['Volume'] / last['Vol_Avg20'])
-                    bull_adx = adx_v > 25 and float(last['+DI']) > float(last['-DI'])
-                    bear_adx = adx_v > 25 and float(last['-DI']) > float(last['+DI'])
-                    is_brk_up = close_p > high20 and vol_x >= 1.5
-                    is_brk_dn = close_p < low20 and vol_x >= 1.5
-                    is_pb_up = (close_p > ema20 > ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bull_adx
-                    is_pb_dn = (close_p < ema20 < ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bear_adx
-                    sig, side = "Neutral", "None"
-                    if is_brk_up and bull_adx and (55 <= rsi_v <= 74) and w_bull:
-                        sig, side = "🔥 A+ Call (W+D)", "Bull"
-                    elif is_brk_up and (55 <= rsi_v <= 74):
-                        sig, side = "🚀 20D Breakout", "Bull"
-                    elif is_pb_up and (50 <= rsi_v <= 68):
-                        sig, side = "✅ 20 EMA Bounce", "Bull"
-                    elif is_brk_dn and bear_adx and (26 <= rsi_v <= 45) and w_bear:
-                        sig, side = "🩸 A+ Put (W+D)", "Bear"
-                    elif is_brk_dn and (26 <= rsi_v <= 45):
-                        sig, side = "📉 20D Breakdown", "Bear"
-                    elif is_pb_dn and (32 <= rsi_v <= 50):
-                        sig, side = "🔻 20 EMA Reject", "Bear"
-                    show_row = (mode == "📋 All 80 Stocks") or (sig != "Neutral" and (direction == "⚡ Both" or (direction == "🟢 Bullish (Call)" and side == "Bull") or (direction == "🔴 Bearish (Put)" and side == "Bear")))
-                    if show_row:
-                        mtf_tag = "🟢 W-Up" if w_bull else "🔴 W-Dn"
-                        results.append({"Stock": t.replace(".NS", ""), "Close": round(close_p, 1), "Setup": sig, "MTF": mtf_tag, "RSI": round(rsi_v, 1), "ADX": round(adx_v, 1), "Vol": f"{round(vol_x, 1)}x"})
-            except Exception:
-                pass
-            bar.progress((i + 1) / len(tickers))
-            bar.progress((i + 1) / len(tickers))
-        if results:
-            st.success(f"✅ {len(results)} Stocks Filtered!")
-            st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
-        else:
-            st.warning("इस फ़िल्टर में अभी कोई सेटअप नहीं मिला। 'Both' या 'All 80 Stocks' चुनकर देखें।")
+            st.warning(f"🟡 **Nifty Sideways ({n_close:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कंसोलिडेट कर रहा है—केवल A+ MTF ब्रेकआउट चुनें।")
+
+    st.subheader("2. Fast MTF Scanner (80 F&O Stocks)")
+    direction = st.radio("Trade Side:", ["🟢 Bullish (Call)", "🔴 Bearish (Put)", "⚡ Both"], horizontal=True, key="dir_rad")
+    mode = st.radio("Filter:", ["🔥 Strong Setups Only", "📋 All 80 Stocks"], horizontal=True, key="mod_rad")
+    if st.button("🚀 Scan 80 F&O Stocks Now", key="btn_scan"):
+        with st.spinner("एक ही बार में सभी 80 F&O स्टॉक्स का डेटा लोड हो रहा है..."):
+            tickers = list(FNO_UNIVERSE.keys())
+            bulk = fetch_bulk_data(tickers)
+            results = []
+            for t in tickers:
+                try:
+                    df_t = bulk[t].copy() if t in bulk.columns.get_level_values(0) else pd.DataFrame()
+                    df = add_indicators(df_t)
+                    if len(df) > 50 and 'RSI' in df.columns:
+                        last = df.iloc[-1]
+                        close_p, high20, low20 = float(last['Close']), float(last['High20']), float(last['Low20'])
+                        ema20, ema50, ema100 = float(last['EMA20']), float(last['EMA50']), float(last['EMA100'])
+                        rsi_v, adx_v = float(last['RSI']), float(last['ADX'])
+                        vol_x = float(last['Volume'] / last['Vol_Avg20']) if last['Vol_Avg20'] > 0 else 1.0
+                        w_bull, w_bear = close_p > ema100, close_p < ema100
+                        bull_adx = adx_v > 25 and float(last['+DI']) > float(last['-DI'])
+                        bear_adx = adx_v > 25 and float(last['-DI']) > float(last['+DI'])
+                        is_brk_up = close_p > high20 and vol_x >= 1.5
+                        is_brk_dn = close_p < low20 and vol_x >= 1.5
+                        is_pb_up = (close_p > ema20 > ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bull_adx
+                        is_pb_dn = (close_p < ema20 < ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bear_adx
+                        sig, side = "Neutral", "None"
+                        if is_brk_up and bull_adx and (55 <= rsi_v <= 74) and w_bull:
+                            sig, side = "🔥 A+ Call (W+D)", "Bull"
+                        elif is_brk_up and (55 <= rsi_v <= 74):
+                            sig, side = "🚀 20D Breakout", "Bull"
+                        elif is_pb_up and (50 <= rsi_v <= 68):
+                            sig, side = "✅ 20 EMA Bounce", "Bull"
+                        elif is_brk_dn and bear_adx and (26 <= rsi_v <= 45) and w_bear:
+                            sig, side = "🩸 A+ Put (W+D)", "Bear"
+                        elif is_brk_dn and (26 <= rsi_v <= 45):
+                            sig, side = "📉 20D Breakdown", "Bear"
+                        elif is_pb_dn and (32 <= rsi_v <= 50):
+                            sig, side = "🔻 20 EMA Reject", "Bear"
+                        show_row = (mode == "📋 All 80 Stocks") or (sig != "Neutral" and (direction == "⚡ Both" or (direction == "🟢 Bullish (Call)" and side == "Bull") or (direction == "🔴 Bearish (Put)" and side == "Bear")))
+                        if show_row:
+                            mtf_tag = "🟢 W-Up" if w_bull else "🔴 W-Dn"
+                            results.append({"Stock": t.replace(".NS", ""), "Close": round(close_p, 1), "Setup": sig, "MTF": mtf_tag, "RSI": round(rsi_v, 1), "ADX": round(adx_v, 1), "Vol": f"{round(vol_x, 1)}x"})
+                except Exception:
+                    pass
+            if results:
+                st.success(f"✅ {len(results)} Stocks Filtered!")
+                st.dataframe(pd.DataFrame(results), use_container_width=True, hide_index=True)
+            else:
+                st.warning("इस फ़िल्टर में अभी कोई सेटअप नहीं मिला। 'Both' या 'All 80 Stocks' चुनकर देखें।")
 
 with tab2:
     st.subheader("ATR Levels & Candlestick Chart")
     stock_names = sorted([k.replace(".NS", "") for k in FNO_UNIVERSE.keys()])
     default_idx = stock_names.index("SIEMENS") if "SIEMENS" in stock_names else 0
-    selected_stock = st.selectbox("Select F&O Stock:", stock_names, index=default_idx)
-    df_chart = fetch_stock_data(f"{selected_stock}.NS", period="6mo", interval="1d")
-    if not df_chart.empty:
+    selected_stock = st.selectbox("Select F&O Stock:", stock_names, index=default_idx, key="chart_stk")
+    df_chart = fetch_single_stock(f"{selected_stock}.NS", period="6mo")
+    if not df_chart.empty and 'ATR' in df_chart.columns:
         last_c = df_chart.iloc[-1]
         spot_v, atr_v = float(last_c['Close']), float(last_c['ATR'])
-        spot_sl = spot_v - (1.2 * atr_v)
-        spot_t1 = spot_v + (1.5 * atr_v)
-        spot_t2 = spot_v + (2.5 * atr_v)
+        spot_sl, spot_t1, spot_t2 = spot_v - (1.2 * atr_v), spot_v + (1.5 * atr_v), spot_v + (2.5 * atr_v)
         m1, m2, m3 = st.columns(3)
         m1.metric("Spot", f"₹{spot_v:,.1f}")
         m2.metric("RSI / ADX", f"{last_c['RSI']:.0f} / {last_c['ADX']:.0f}")
@@ -176,13 +181,27 @@ with tab2:
         fig.add_hline(y=30, line_dash="dash", line_color="green", row=2, col=1)
         fig.update_layout(height=460, xaxis_rangeslider_visible=False, margin=dict(l=5, r=5, t=20, b=10))
         st.plotly_chart(fig, use_container_width=True)
+    else:
+        st.info("चार्ट डेटा लोड नहीं हो सका—कृपया थोड़ी देर बाद पुनः प्रयास करें।")
 with tab3:
     st.subheader("🎯 Auto Strike, ATR & Order Slicing")
     calc_stock = st.selectbox("Select Stock:", stock_names, index=default_idx, key="calc_stk")
-    opt_type = st.radio("Option Direction:", ["🟢 Call (CE - तेज़ी)", "🔴 Put (PE - मंदी)"], horizontal=True)
-    df_s = fetch_stock_data(f"{calc_stock}.NS", period="3mo", interval="1d")
-    live_spot = float(df_s.iloc[-1]['Close']) if not df_s.empty else 1000.0
-    live_atr = float(df_s.iloc[-1]['ATR']) if not df_s.empty else 20.0
+    opt_type = st.radio("Option Direction:", ["🟢 Call (CE - तेज़ी)", "🔴 Put (PE - मंदी)"], horizontal=True, key="opt_dir")
+    df_s = fetch_single_stock(f"{calc_stock}.NS", period="3mo")
+    live_spot = 1000.0
+    live_atr = 20.0
+    if not df_s.empty and 'Close' in df_s.columns:
+        valid_close = df_s['Close'].dropna()
+        if not valid_close.empty:
+            val = float(valid_close.iloc[-1])
+            if not np.isnan(val) and val > 0:
+                live_spot = val
+    if not df_s.empty and 'ATR' in df_s.columns:
+        valid_atr = df_s['ATR'].dropna()
+        if not valid_atr.empty:
+            aval = float(valid_atr.iloc[-1])
+            if not np.isnan(aval) and aval > 0:
+                live_atr = aval
     step = get_strike_step(live_spot)
     atm_strike = round(live_spot / step) * step
     itm_strike = atm_strike - step if "Call" in opt_type else atm_strike + step
@@ -200,10 +219,10 @@ with tab3:
         st.caption(f"📊 **Spot ATR Levels:** SL ₹{live_spot + 1.2*live_atr:,.1f} | Target 1: ₹{live_spot - 1.5*live_atr:,.1f} | Target 2: ₹{live_spot - 2.5*live_atr:,.1f}")
     st.divider()
     c1, c2 = st.columns(2)
-    lot_size = c1.number_input("Lot Size", value=FNO_UNIVERSE[f"{calc_stock}.NS"], step=25)
-    entry_p = c1.number_input("Entry Premium (₹)", value=85.0, step=1.0)
-    sl_p = c2.number_input("Stop-Loss Premium (₹)", value=55.0, step=1.0)
-    tgt_p = c2.number_input("Target Premium (₹)", value=145.0, step=1.0)
+    lot_size = c1.number_input("Lot Size", value=FNO_UNIVERSE[f"{calc_stock}.NS"], step=25, key="c_lsize")
+    entry_p = c1.number_input("Entry Premium (₹)", value=85.0, step=1.0, key="c_entry")
+    sl_p = c2.number_input("Stop-Loss Premium (₹)", value=55.0, step=1.0, key="c_sl")
+    tgt_p = c2.number_input("Target Premium (₹)", value=145.0, step=1.0, key="c_tgt")
     risk_unit = entry_p - sl_p
     if risk_unit > 0:
         risk_lot = risk_unit * lot_size
@@ -243,14 +262,14 @@ with tab4:
             if days_left <= 5:
                 st.error(f"🚨 **PHYSICAL DELIVERY ALERT:** `{row['Contract']}` की एक्सपायरी में सिर्फ़ **{days_left} दिन** बचे हैं! आज ही स्क्वायर-ऑफ करें।")
     with st.expander("➕ नया ट्रेड जोड़ें (Add Open Trade)", expanded=False):
-        t_contract = st.text_input("Contract", "SIEMENS JAN 3800 CE")
+        t_contract = st.text_input("Contract", "SIEMENS JAN 3800 CE", key="j_cont")
         jc1, jc2 = st.columns(2)
         t_lots = jc1.number_input("Lots", value=3, step=1, key="j_lots")
         t_lsize = jc1.number_input("Lot Size", value=175, step=25, key="j_lsize")
         t_entry = jc2.number_input("Entry (₹)", value=85.0, key="j_entry")
         t_sl = jc2.number_input("SL (₹)", value=55.0, key="j_sl")
-        t_exp = st.date_input("Expiry Date", value=date(2027, 1, 25))
-        if st.button("💾 Save Open Trade"):
+        t_exp = st.date_input("Expiry Date", value=date(2027, 1, 25), key="j_exp")
+        if st.button("💾 Save Open Trade", key="j_save"):
             new_row = pd.DataFrame([{"Contract": t_contract, "Lots": t_lots, "LotSize": t_lsize, "Entry": t_entry, "SL": t_sl, "Exit": 0.0, "Expiry": str(t_exp), "Status": "OPEN", "PnL": 0.0}])
             j_df = pd.concat([j_df, new_row], ignore_index=True)
             j_df.to_csv(JOURNAL_FILE, index=False)
@@ -259,9 +278,9 @@ with tab4:
     open_list = j_df[j_df["Status"] == "OPEN"] if not j_df.empty else pd.DataFrame()
     if not open_list.empty:
         with st.expander("✅ ट्रेड बंद करें और P&L दर्ज करें (Close Trade)", expanded=False):
-            close_idx = st.selectbox("Select Open Trade:", open_list.index, format_func=lambda x: f"{j_df.loc[x, 'Contract']} ({j_df.loc[x, 'Lots']} Lots)")
-            exit_price = st.number_input("Exit Premium (₹)", value=120.0, step=1.0)
-            if st.button("🏁 Close Trade & Update P&L"):
+            close_idx = st.selectbox("Select Open Trade:", open_list.index, format_func=lambda x: f"{j_df.loc[x, 'Contract']} ({j_df.loc[x, 'Lots']} Lots)", key="j_cl_sel")
+            exit_price = st.number_input("Exit Premium (₹)", value=120.0, step=1.0, key="j_ex_p")
+            if st.button("🏁 Close Trade & Update P&L", key="j_cl_btn"):
                 row_c = j_df.loc[close_idx]
                 pnl_val = (exit_price - float(row_c["Entry"])) * int(row_c["Lots"]) * int(row_c["LotSize"])
                 j_df.at[close_idx, "Exit"] = exit_price
@@ -273,7 +292,7 @@ with tab4:
     if not j_df.empty:
         st.dataframe(j_df, use_container_width=True, hide_index=True)
         col_dl, col_clr = st.columns(2)
-        col_dl.download_button("📥 Download CSV", j_df.to_csv(index=False), "swing_pnl_journal.csv", "text/csv")
-        if col_clr.button("🗑️ Reset Journal"):
+        col_dl.download_button("📥 Download CSV", j_df.to_csv(index=False), "swing_pnl_journal.csv", "text/csv", key="j_dl")
+        if col_clr.button("🗑️ Reset Journal", key="j_rst"):
             os.remove(JOURNAL_FILE)
             st.rerun()
