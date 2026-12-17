@@ -221,7 +221,6 @@ with tab3:
         lot_size = st.number_input("Lot Size", value=default_lot, step=25)
         entry_p = st.number_input("Entry Premium (₹)", value=85.0, step=1.0)
     with c2:
-Use code with caution.
 sl_p = st.number_input("Stop-Loss Premium (₹)", value=55.0, step=1.0)
 tgt_p = st.number_input("Target Premium (₹)", value=145.0, step=1.0)
 risk_unit = entry_p - sl_p
