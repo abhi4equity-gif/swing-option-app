@@ -246,10 +246,11 @@ with tab4:
     with st.expander("➕ नया ट्रेड जोड़ें (Add Open Trade)", expanded=False):
         t_contract = st.text_input("Contract", "SIEMENS JAN 3800 CE")
         jc1, jc2 = st.columns(2)
-        t_lots = jc1.number_input("Lots", value=3, step=1)
-        t_lsize = jc1.number_input("Lot Size", value=175, step=25)
-        t_entry = jc2.number_input("Entry (₹)", value=85.0)
-        t_sl = jc2.number_input("SL (₹)", value=55.0)
+                t_lots = jc1.number_input("Lots", value=3, step=1, key="j_lots")
+        t_lsize = jc1.number_input("Lot Size", value=175, step=25, key="j_lsize")
+        t_entry = jc2.number_input("Entry (₹)", value=85.0, key="j_entry")
+        t_sl = jc2.number_input("SL (₹)", value=55.0, key="j_sl")
+
         t_exp = st.date_input("Expiry Date", value=date(2027, 1, 25))
         if st.button("💾 Save Open Trade"):
             new_row = pd.DataFrame([{"Contract": t_contract, "Lots": t_lots, "LotSize": t_lsize, "Entry": t_entry, "SL": t_sl, "Exit": 0.0, "Expiry": str(t_exp), "Status": "OPEN", "PnL": 0.0}])
