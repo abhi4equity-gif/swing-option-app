@@ -219,7 +219,7 @@ with tab3:
         st.caption(f"📊 **Spot ATR Levels:** SL ₹{live_spot + 1.2*live_atr:,.1f} | Target 1: ₹{live_spot - 1.5*live_atr:,.1f} | Target 2: ₹{live_spot - 2.5*live_atr:,.1f}")
     st.divider()
     c1, c2 = st.columns(2)
-    lot_size = c1.number_input("Lot Size", value=FNO_UNIVERSE[f"{calc_stock}.NS"], step=25, key="c_lsize")
+        lot_size = c1.number_input("Lot Size", value=FNO_UNIVERSE[f"{calc_stock}.NS"], step=25, key=f"lsize_{calc_stock}")
     entry_p = c1.number_input("Entry Premium (₹)", value=85.0, step=1.0, key="c_entry")
     sl_p = c2.number_input("Stop-Loss Premium (₹)", value=55.0, step=1.0, key="c_sl")
     tgt_p = c2.number_input("Target Premium (₹)", value=145.0, step=1.0, key="c_tgt")
