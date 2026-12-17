@@ -138,32 +138,6 @@ with tab1:
             except Exception:
                 pass
             bar.progress((i + 1) / len(tickers))
-                    vol_x = float(last['Volume'] / last['Vol_Avg20'])
-                    bull_adx = adx_v > 25 and float(last['+DI']) > float(last['-DI'])
-                    bear_adx = adx_v > 25 and float(last['-DI']) > float(last['+DI'])
-                    is_brk_up = close_p > high20 and vol_x >= 1.5
-                    is_brk_dn = close_p < low20 and vol_x >= 1.5
-                    is_pb_up = (close_p > ema20 > ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bull_adx
-                    is_pb_dn = (close_p < ema20 < ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bear_adx
-                    sig, side = "Neutral", "None"
-                    if is_brk_up and bull_adx and (55 <= rsi_v <= 74) and w_bull:
-                        sig, side = "🔥 A+ Call (W+D)", "Bull"
-                    elif is_brk_up and (55 <= rsi_v <= 74):
-                        sig, side = "🚀 20D Breakout", "Bull"
-                    elif is_pb_up and (50 <= rsi_v <= 68) and w_bull:
-                        sig, side = "✅ 20 EMA Bounce", "Bull"
-                    elif is_brk_dn and bear_adx and (26 <= rsi_v <= 45) and w_bear:
-                        sig, side = "🩸 A+ Put (W+D)", "Bear"
-                    elif is_brk_dn and (26 <= rsi_v <= 45):
-                        sig, side = "📉 20D Breakdown", "Bear"
-                    elif is_pb_dn and (32 <= rsi_v <= 50) and w_bear:
-                        sig, side = "🔻 20 EMA Reject", "Bear"
-                    show_row = (mode == "📋 All 80 Stocks") or (sig != "Neutral" and (direction == "⚡ Both" or (direction == "🟢 Bullish (Call)" and side == "Bull") or (direction == "🔴 Bearish (Put)" and side == "Bear")))
-                    if show_row:
-                        mtf_tag = "🟢 W-Up" if w_bull else "🔴 W-Dn"
-                        results.append({"Stock": t.replace(".NS", ""), "Close": round(close_p, 1), "Setup": sig, "MTF": mtf_tag, "RSI": round(rsi_v, 1), "ADX": round(adx_v, 1), "Vol": f"{round(vol_x, 1)}x"})
-            except Exception:
-                pass
             bar.progress((i + 1) / len(tickers))
         if results:
             st.success(f"✅ {len(results)} Stocks Filtered!")
