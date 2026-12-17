@@ -82,22 +82,6 @@ def fetch_stock_data(ticker, period="1y", interval="1d"):
     return df
 
 tab1, tab2, tab3, tab4 = st.tabs(["🔍 Scanner", "📊 Chart", "🎯 Strike & Lot", "📓 Journal"])
-with tab1:
-    st.subheader("1. Nifty 50 Market Regime Guard")
-    nifty_df = fetch_stock_data("^NSEI", period="6mo", interval="1d")
-    if not nifty_df.empty:
-        n_last = nifty_df.iloc[-1]
-        n_close, n_ema20, n_rsi = float(n_last['Close']), float(n_last['EMA20']), float(n_last['RSI'])
-        if n_close > n_ema20 and n_rsi > 50:
-            st.success(f"🟢 **Nifty Bullish ({n_close:,.0f} > 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार तेज़ी में है—Call (CE) सेटअप को प्राथमिकता दें।")
-        elif n_close < n_ema20 and n_rsi < 50:
-            st.error(f"🔴 **Nifty Bearish ({n_close:,.0f} < 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कमज़ोर है—Put (PE) या केवल डिफेंसिव सेक्टर चुनें।")
-        else:
-            st.warning(f"🟡 **Nifty Sideways ({n_close:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कंसोलिडेट कर रहा है—केवल A+ MTF ब्रेकआउट ही चुनें।")
-
-    st.subheader("2. Weekly + Daily MTF Scanner")
-    direction = st.radio("Trade Side:", ["🟢 Bullish (Call)", "🔴 Bearish (Put)", "⚡ Both"], horizontal=True)
-    mode = st.radio("Filter:", ["🔥 Strong Setups Only", "📋 All 80 Stocks"], horizontal=True)
     if st.button("🚀 Scan 80 F&O Stocks (Weekly + Daily)"):
         results = []
         bar = st.progress(0)
@@ -105,14 +89,40 @@ with tab1:
         for i, t in enumerate(tickers):
             try:
                 df = fetch_stock_data(t, period="1y", interval="1d")
-                df_w = fetch_stock_data(t, period="2y", interval="1wk")
-                if len(df) > 50 and len(df_w) > 20:
+                if len(df) > 50:
                     last = df.iloc[-1]
-                    w_last = df_w.iloc[-1]
-                    w_bull = float(w_last['Close']) > float(w_last['EMA20'])
-                    w_bear = float(w_last['Close']) < float(w_last['EMA20'])
+                    ema100 = float(df['Close'].ewm(span=100, adjust=False).mean().iloc[-1])
                     close_p, high20, low20 = float(last['Close']), float(last['High20']), float(last['Low20'])
                     ema20, ema50, rsi_v, adx_v = float(last['EMA20']), float(last['EMA50']), float(last['RSI']), float(last['ADX'])
+                    w_bull = close_p > ema100
+                    w_bear = close_p < ema100
+                    vol_x = float(last['Volume'] / last['Vol_Avg20'])
+                    bull_adx = adx_v > 25 and float(last['+DI']) > float(last['-DI'])
+                    bear_adx = adx_v > 25 and float(last['-DI']) > float(last['+DI'])
+                    is_brk_up = close_p > high20 and vol_x >= 1.5
+                    is_brk_dn = close_p < low20 and vol_x >= 1.5
+                    is_pb_up = (close_p > ema20 > ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bull_adx
+                    is_pb_dn = (close_p < ema20 < ema50) and (abs(close_p - ema20)/ema20 < 0.015) and bear_adx
+                    sig, side = "Neutral", "None"
+                    if is_brk_up and bull_adx and (55 <= rsi_v <= 74) and w_bull:
+                        sig, side = "🔥 A+ Call (W+D)", "Bull"
+                    elif is_brk_up and (55 <= rsi_v <= 74):
+                        sig, side = "🚀 20D Breakout", "Bull"
+                    elif is_pb_up and (50 <= rsi_v <= 68):
+                        sig, side = "✅ 20 EMA Bounce", "Bull"
+                    elif is_brk_dn and bear_adx and (26 <= rsi_v <= 45) and w_bear:
+                        sig, side = "🩸 A+ Put (W+D)", "Bear"
+                    elif is_brk_dn and (26 <= rsi_v <= 45):
+                        sig, side = "📉 20D Breakdown", "Bear"
+                    elif is_pb_dn and (32 <= rsi_v <= 50):
+                        sig, side = "🔻 20 EMA Reject", "Bear"
+                    show_row = (mode == "📋 All 80 Stocks") or (sig != "Neutral" and (direction == "⚡ Both" or (direction == "🟢 Bullish (Call)" and side == "Bull") or (direction == "🔴 Bearish (Put)" and side == "Bear")))
+                    if show_row:
+                        mtf_tag = "🟢 W-Up" if w_bull else "🔴 W-Dn"
+                        results.append({"Stock": t.replace(".NS", ""), "Close": round(close_p, 1), "Setup": sig, "MTF": mtf_tag, "RSI": round(rsi_v, 1), "ADX": round(adx_v, 1), "Vol": f"{round(vol_x, 1)}x"})
+            except Exception:
+                pass
+            bar.progress((i + 1) / len(tickers))
                     vol_x = float(last['Volume'] / last['Vol_Avg20'])
                     bull_adx = adx_v > 25 and float(last['+DI']) > float(last['-DI'])
                     bear_adx = adx_v > 25 and float(last['-DI']) > float(last['+DI'])
