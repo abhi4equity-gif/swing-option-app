@@ -246,7 +246,7 @@ with tab4:
     with st.expander("➕ नया ट्रेड जोड़ें (Add Open Trade)", expanded=False):
         t_contract = st.text_input("Contract", "SIEMENS JAN 3800 CE")
         jc1, jc2 = st.columns(2)
-                        t_lots = jc1.number_input("Lots", value=3, step=1, key="j_lots")
+        t_lots = jc1.number_input("Lots", value=3, step=1, key="j_lots")
         t_lsize = jc1.number_input("Lot Size", value=175, step=25, key="j_lsize")
         t_entry = jc2.number_input("Entry (₹)", value=85.0, key="j_entry")
         t_sl = jc2.number_input("SL (₹)", value=55.0, key="j_sl")
