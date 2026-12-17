@@ -82,6 +82,21 @@ def fetch_stock_data(ticker, period="1y", interval="1d"):
     return df
 
 tab1, tab2, tab3, tab4 = st.tabs(["🔍 Scanner", "📊 Chart", "🎯 Strike & Lot", "📓 Journal"])
+with tab1:
+    st.subheader("1. Nifty 50 Market Regime Guard")
+    nifty_df = fetch_stock_data("^NSEI", period="6mo", interval="1d")
+    if not nifty_df.empty:
+        n_last = nifty_df.iloc[-1]
+        n_close, n_ema20, n_rsi = float(n_last['Close']), float(n_last['EMA20']), float(n_last['RSI'])
+        if n_close > n_ema20 and n_rsi > 50:
+            st.success(f"🟢 **Nifty Bullish ({n_close:,.0f} > 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार तेज़ी में है—Call (CE) सेटअप को प्राथमिकता दें।")
+        elif n_close < n_ema20 and n_rsi < 50:
+            st.error(f"🔴 **Nifty Bearish ({n_close:,.0f} < 20 EMA {n_ema20:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कमज़ोर है—Put (PE) या केवल डिफेंसिव सेक्टर चुनें।")
+        else:
+            st.warning(f"🟡 **Nifty Sideways ({n_close:,.0f} | RSI {n_rsi:.1f}):** बाज़ार कंसोलिडेट कर रहा है—केवल A+ MTF ब्रेकआउट ही चुनें।")
+    st.subheader("2. Weekly + Daily MTF Scanner")
+    direction = st.radio("Trade Side:", ["🟢 Bullish (Call)", "🔴 Bearish (Put)", "⚡ Both"], horizontal=True)
+    mode = st.radio("Filter:", ["🔥 Strong Setups Only", "📋 All 80 Stocks"], horizontal=True)
     if st.button("🚀 Scan 80 F&O Stocks (Weekly + Daily)"):
         results = []
         bar = st.progress(0)
